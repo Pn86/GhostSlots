@@ -47,6 +47,12 @@ public final class GhostSlots {
 
     public static boolean available() { return Nms.ok(); }
 
+    /** 反射链自检，出错时把每一步打出来。 */
+    public static String selftest(Player player) { return Nms.selftest(player); }
+
+    /** 最近一次发包失败的原因（空串表示没出错）。 */
+    public static String lastError() { return Nms.lastError; }
+
     static Plugin plugin() { return plugin; }
 
     public static GhostView view(Player player) {
