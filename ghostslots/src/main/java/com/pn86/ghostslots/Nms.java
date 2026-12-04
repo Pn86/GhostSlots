@@ -202,6 +202,31 @@ final class Nms {
         } catch (Throwable t) { lastError = t.toString(); }
     }
 
+    /** 读服务端此刻某个容器槽位里的真实物品（用来把幽灵槽位还原成本来的东西，而不是空气）。 */
+    static org.bukkit.inventory.ItemStack serverSlotItem(Player p, int slot) {
+        try {
+            Object h = handle(p);
+            Object m = menu(h);
+            Object containerSlot = method(m.getClass(), "getSlot", 1) == null ? null : null;
+            java.lang.reflect.Method getSlot = null;
+            for (java.lang.reflect.Method mm : m.getClass().getMethods()) {
+                if (mm.getName().equals("getSlot") && mm.getParameterCount() == 1
+                        && mm.getParameterTypes()[0] == int.class) { getSlot = mm; break; }
+            }
+            if (getSlot == null) return null;
+            Object cs = getSlot.invoke(m, slot);
+            if (cs == null) return null;
+            Object nms = null;
+            for (java.lang.reflect.Method mm : cs.getClass().getMethods()) {
+                if (mm.getName().equals("getItem") && mm.getParameterCount() == 0) { nms = mm.invoke(cs); break; }
+            }
+            if (nms == null) return null;
+            Class<?> craft = Class.forName("org.bukkit.craftbukkit.inventory.CraftItemStack");
+            java.lang.reflect.Method copy = craft.getMethod("asBukkitCopy", ITEM_STACK);
+            return (org.bukkit.inventory.ItemStack) copy.invoke(null, nms);
+        } catch (Throwable t) { lastError = "slotItem:" + t; return null; }
+    }
+
     /** 逐步跑一遍反射链，返回每一步的结果，方便排查。 */
     static String selftest(Player p) {
         StringBuilder sb = new StringBuilder("ok=").append(ok());
