@@ -140,8 +140,32 @@ final class Nms {
         } catch (Throwable ignored) { }
     }
 
-    /** 按 record 组件名构造包，避免同类型参数顺序错位。 */
+    /** 按 record 组件名构造包，避免同类型参数顺序错位；不是 record 就退回构造器。 */
     private static Object build(Class<?> type, Map<String, Object> byName) {
+        Object rec = buildRecord(type, byName);
+        if (rec != null) return rec;
+        return buildCtor(type, byName);
+    }
+
+    /** 非 record 时的兜底：找 (int,int,int,ItemStack) 构造器。 */
+    private static Object buildCtor(Class<?> type, Map<String, Object> byName) {
+        Object item = byName.get("itemStack");
+        if (item == null) return null;
+        Object wid = byName.get("containerId"), sid = byName.get("stateId"), slot = byName.get("slot");
+        if (wid == null || sid == null || slot == null) return null;
+        for (Constructor<?> c : type.getDeclaredConstructors()) {
+            Class<?>[] p = c.getParameterTypes();
+            if (p.length == 4 && p[0] == int.class && p[1] == int.class && p[2] == int.class && p[3].isInstance(item)) {
+                try {
+                    c.setAccessible(true);
+                    return c.newInstance(((Number) wid).intValue(), ((Number) sid).intValue(), ((Number) slot).intValue(), item);
+                } catch (Throwable ignored) { }
+            }
+        }
+        return null;
+    }
+
+    private static Object buildRecord(Class<?> type, Map<String, Object> byName) {
         try {
             if (!type.isRecord()) return null;
             RecordComponent[] comps = type.getRecordComponents();
@@ -218,6 +242,14 @@ final class Nms {
             f.put("containerId", 0); f.put("windowId", 0); f.put("stateId", stateId(m));
             f.put("slot", 0); f.put("itemStack", nmsItem(new org.bukkit.inventory.ItemStack(org.bukkit.Material.DIAMOND)));
             f.put("item", nmsItem(new org.bukkit.inventory.ItemStack(org.bukkit.Material.DIAMOND)));
+            sb.append("; rec=").append(SET_SLOT.isRecord());
+            if (SET_SLOT.isRecord()) {
+                StringBuilder cn = new StringBuilder();
+                for (RecordComponent rc : SET_SLOT.getRecordComponents()) cn.append(rc.getName()).append(',');
+                sb.append(" comps=").append(cn);
+            } else {
+                sb.append(" ctors=").append(SET_SLOT.getDeclaredConstructors().length);
+            }
             sb.append("; pkt=").append(build(SET_SLOT, f) != null);
         } catch (Throwable t) { sb.append("; ERR=").append(t); }
         return sb.toString();
