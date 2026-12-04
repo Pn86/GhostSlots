@@ -1,0 +1,211 @@
+package com.pn86.ghostslots;
+
+import io.netty.channel.Channel;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.RecordComponent;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** 极薄的 NMS 反射层（Mojang 映射）。所有调用都吞异常，出错只影响单个功能。 */
+final class Nms {
+
+    private static final Map<String, Field> FIELDS = new ConcurrentHashMap<>();
+    private static final Map<String, Method> METHODS = new ConcurrentHashMap<>();
+
+    static final Class<?> SET_SLOT = find("net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket");
+    static final Class<?> CLICK = find("net.minecraft.network.protocol.game.ServerboundContainerClickPacket");
+    private static final Class<?> ITEM_STACK = find("net.minecraft.world.item.ItemStack");
+
+    static final String HANDLER_NAME = "pn86_ghostslots";
+
+    private Nms() {}
+
+    private static Class<?> find(String name) {
+        try { return Class.forName(name); } catch (Throwable t) { return null; }
+    }
+
+    static boolean ok() {
+        return SET_SLOT != null && CLICK != null && ITEM_STACK != null;
+    }
+
+    private static Field field(Class<?> type, String... names) {
+        String key = type.getName() + '|' + String.join(",", names);
+        Field cached = FIELDS.get(key);
+        if (cached != null) return cached;
+        for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
+            for (String n : names) {
+                try {
+                    Field f = c.getDeclaredField(n);
+                    f.setAccessible(true);
+                    FIELDS.put(key, f);
+                    return f;
+                } catch (NoSuchFieldException ignored) { }
+            }
+        }
+        throw new IllegalStateException("找不到字段 " + String.join("/", names) + " @ " + type.getSimpleName());
+    }
+
+    static Object get(Object owner, String... names) {
+        try { return field(owner.getClass(), names).get(owner); }
+        catch (Exception e) { throw new IllegalStateException(e); }
+    }
+
+    static int getInt(Object owner, String... names) {
+        Object v = get(owner, names);
+        return v instanceof Number ? ((Number) v).intValue() : -999;
+    }
+
+    private static Method method(Class<?> type, String name, int params) {
+        String key = type.getName() + '#' + name + '/' + params;
+        Method cached = METHODS.get(key);
+        if (cached != null) return cached;
+        for (Method m : type.getMethods()) {
+            if (m.getName().equals(name) && m.getParameterCount() == params) {
+                m.setAccessible(true);
+                METHODS.put(key, m);
+                return m;
+            }
+        }
+        throw new IllegalStateException("找不到方法 " + name + " @ " + type.getSimpleName());
+    }
+
+    static Object handle(Player p) {
+        try { return method(p.getClass(), "getHandle", 0).invoke(p); }
+        catch (Exception e) { throw new IllegalStateException(e); }
+    }
+
+    private static Object listener(Object handle) { return get(handle, "connection"); }
+
+    private static Object connection(Object handle) { return get(listener(handle), "connection"); }
+
+    static Channel channel(Player p) {
+        try { return (Channel) get(connection(handle(p)), "channel"); }
+        catch (Throwable t) { return null; }
+    }
+
+    private static Object menu(Object handle) { return get(handle, "containerMenu"); }
+
+    static int containerId(Player p) {
+        try { return getInt(menu(handle(p)), "containerId"); }
+        catch (Throwable t) { return -1; }
+    }
+
+    private static int stateId(Object menu) {
+        try { return getInt(menu, "stateId"); }
+        catch (Throwable t) {
+            try { return ((Number) method(menu.getClass(), "getStateId", 0).invoke(menu)).intValue(); }
+            catch (Throwable t2) { return 0; }
+        }
+    }
+
+    private static Object emptyItem() {
+        try { return field(ITEM_STACK, "EMPTY").get(null); }
+        catch (Throwable t) { return null; }
+    }
+
+    private static Method asNmsCopy;
+
+    static Object nmsItem(ItemStack bukkit) {
+        try {
+            if (bukkit == null || bukkit.getType().isAir()) return emptyItem();
+            if (asNmsCopy == null) {
+                Class<?> c = bukkit.getClass();
+                while (c != null && !c.getName().endsWith("CraftItemStack")) c = c.getSuperclass();
+                if (c == null) {
+                    try { c = Class.forName("org.bukkit.craftbukkit.inventory.CraftItemStack"); }
+                    catch (Throwable t) {
+                        c = Class.forName(org.bukkit.Bukkit.getServer().getClass().getPackage().getName() + ".inventory.CraftItemStack");
+                    }
+                }
+                asNmsCopy = c.getMethod("asNMSCopy", ItemStack.class);
+                asNmsCopy.setAccessible(true);
+            }
+            return asNmsCopy.invoke(null, bukkit);
+        } catch (Throwable t) { return emptyItem(); }
+    }
+
+    private static void send(Object handle, Object packet) {
+        if (packet == null) return;
+        try {
+            Object l = listener(handle);
+            method(l.getClass(), "send", 1).invoke(l, packet);
+        } catch (Throwable ignored) { }
+    }
+
+    /** 按 record 组件名构造包，避免同类型参数顺序错位。 */
+    private static Object build(Class<?> type, Map<String, Object> byName) {
+        try {
+            if (!type.isRecord()) return null;
+            RecordComponent[] comps = type.getRecordComponents();
+            Object[] args = new Object[comps.length];
+            Class<?>[] types = new Class<?>[comps.length];
+            for (int i = 0; i < comps.length; i++) {
+                String n = comps[i].getName();
+                if (!byName.containsKey(n) || byName.get(n) == null && !n.equals("itemStack") && !n.equals("item")) return null;
+                args[i] = byName.get(n);
+                types[i] = comps[i].getType();
+            }
+            Constructor<?> ctor = type.getDeclaredConstructor(types);
+            ctor.setAccessible(true);
+            return ctor.newInstance(args);
+        } catch (Throwable ignored) { return null; }
+    }
+
+    /** 让某窗口的某槽位在客户端显示成 item（纯客户端，不动服务端数据）。 */
+    static void sendSetSlot(Player p, int windowId, int slot, ItemStack item) {
+        try {
+            Object h = handle(p);
+            Object menu = menu(h);
+            int wid = windowId >= 0 ? windowId : getInt(menu, "containerId");
+            Object nms = nmsItem(item);
+            Map<String, Object> f = new HashMap<>();
+            f.put("containerId", wid);
+            f.put("windowId", wid);
+            f.put("stateId", stateId(menu));
+            f.put("slot", slot);
+            f.put("itemStack", nms);
+            f.put("item", nms);
+            send(h, build(SET_SLOT, f));
+        } catch (Throwable ignored) { }
+    }
+
+    /** 把光标物品同步回服务端真实值，清掉客户端预测出来的幽灵。 */
+    static void sendCursor(Player p) {
+        try {
+            Object h = handle(p);
+            Object menu = menu(h);
+            Object carried = get(menu, "carried");
+            int wid = getInt(menu, "containerId");
+            Map<String, Object> f = new HashMap<>();
+            f.put("containerId", wid);
+            f.put("windowId", wid);
+            f.put("stateId", stateId(menu));
+            f.put("slot", -1);
+            f.put("itemStack", carried);
+            f.put("item", carried);
+            send(h, build(SET_SLOT, f));
+        } catch (Throwable ignored) { }
+    }
+
+    static void inject(Player p, GhostView view) {
+        try {
+            Channel ch = channel(p);
+            if (ch == null) return;
+            if (ch.pipeline().get(HANDLER_NAME) != null) ch.pipeline().remove(HANDLER_NAME);
+            ch.pipeline().addBefore("packet_handler", HANDLER_NAME, new GhostHandler(view));
+        } catch (Throwable ignored) { }
+    }
+
+    static void uninject(Player p) {
+        try {
+            Channel ch = channel(p);
+            if (ch != null && ch.pipeline().get(HANDLER_NAME) != null) ch.pipeline().remove(HANDLER_NAME);
+        } catch (Throwable ignored) { }
+    }
+}
