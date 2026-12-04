@@ -21,6 +21,8 @@ public final class GhostView {
     private final Map<Integer, ItemStack> ghosts = new LinkedHashMap<>();
     private final Map<Integer, GhostClick> clicks = new LinkedHashMap<>();
     private boolean closed;
+    /** 空白模式：除幽灵槽位外全部发空气（背包菜单用，别让玩家看到自己原本的物品）。 */
+    private boolean blank;
 
     GhostView(Player player) { this.player = player; }
 
@@ -32,6 +34,16 @@ public final class GhostView {
     private boolean active() {
         return !closed && player.isOnline() && Nms.containerId(player) == PLAYER_WINDOW;
     }
+
+    /** 开/关空白模式；切换时整包同步一次（顺带把光标物品清干净）。 */
+    public GhostView blank(boolean on) {
+        if (blank == on) return this;
+        blank = on;
+        if (active()) Nms.sendContent(player, ghosts, blank);
+        return this;
+    }
+
+    public boolean blankMode() { return blank; }
 
     public GhostView set(int slot, ItemStack item) {
         if (closed) return this;
@@ -56,11 +68,10 @@ public final class GhostView {
 
     public GhostView clear() {
         if (ghosts.isEmpty()) { clicks.clear(); return this; }
-        if (active()) {
-            for (Integer slot : ghosts.keySet()) restore(slot);
-        }
         ghosts.clear();
         clicks.clear();
+        // 整包还原成服务端真实状态：既清掉幽灵，也把客户端光标上的残留物品清掉
+        if (active()) Nms.sendContent(player, ghosts, false);
         return this;
     }
 
@@ -88,6 +99,7 @@ public final class GhostView {
         if (closed || !player.isOnline()) { GhostSlots.close(player); return; }
         if (ghosts.isEmpty()) return;
         if (!active()) return;
+        if (blank) { Nms.sendContent(player, ghosts, true); return; }
         for (Integer slot : ghosts.keySet()) push(slot);
     }
 
