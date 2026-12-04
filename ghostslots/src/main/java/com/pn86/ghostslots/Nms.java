@@ -20,6 +20,7 @@ final class Nms {
 
     static final Class<?> SET_SLOT = find("net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket");
     private static final Class<?> ITEM_STACK = find("net.minecraft.world.item.ItemStack");
+    private static final Class<?> CONTENT = find("net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket");
 
     static final String HANDLER_NAME = "pn86_ghostslots";
 
@@ -32,7 +33,7 @@ final class Nms {
     }
 
     static boolean ok() {
-        return SET_SLOT != null && ITEM_STACK != null;
+        return SET_SLOT != null && ITEM_STACK != null && CONTENT != null;
     }
 
     private static Field field(Class<?> type, String... names) {
@@ -200,6 +201,73 @@ final class Nms {
             if (pkt == null) { lastError = "build=null"; return; }
             send(h, pkt);
         } catch (Throwable t) { lastError = t.toString(); }
+    }
+
+    /** 发一次完整的窗口内容：既能一次性铺满幽灵，也能把客户端（含光标）还原成服务端真实状态。 */
+    static void sendContent(Player p, java.util.Map<Integer, org.bukkit.inventory.ItemStack> ghosts,
+                            boolean blankRest) {
+        try {
+            Object h = handle(p);
+            Object m = menu(h);
+            java.util.List<?> slotList = slotList(m);
+            if (slotList == null) return;
+            java.util.List<Object> items = new java.util.ArrayList<>();
+            for (int i = 0; i < slotList.size(); i++) {
+                Object cs = slotList.get(i);
+                Object nms = cs == null ? null : invokeNoArg(cs, "getItem");
+                org.bukkit.inventory.ItemStack g = ghosts.get(i);
+                if (g != null) {
+                    Object conv = nmsItem(g);
+                    if (conv != null) nms = conv;
+                } else if (blankRest && i <= 45) {
+                    nms = emptyStack();
+                }
+                items.add(nms == null ? emptyStack() : nms);
+            }
+            Object empty = emptyStack();
+            Object pkt = null;
+            for (Constructor<?> c : CONTENT.getDeclaredConstructors()) {
+                Class<?>[] pt = c.getParameterTypes();
+                if (pt.length == 4 && pt[0] == int.class && pt[1] == int.class
+                        && java.util.List.class.isAssignableFrom(pt[2]) && pt[3].isAssignableFrom(empty.getClass())) {
+                    c.setAccessible(true);
+                    pkt = c.newInstance(0, stateId(m), items, empty);
+                    break;
+                }
+            }
+            if (pkt == null) pkt = build(CONTENT, mapOf("containerId", 0, "windowId", 0,
+                    "stateId", stateId(m), "items", items, "itemStacks", items, "carriedItem", empty));
+            if (pkt != null) send(h, pkt);
+            else lastError = "content=null";
+        } catch (Throwable t) { lastError = "content:" + t; }
+    }
+
+    private static java.util.Map<String, Object> mapOf(Object... kv) {
+        java.util.Map<String, Object> m2 = new HashMap<>();
+        for (int i = 0; i + 1 < kv.length; i += 2) m2.put((String) kv[i], kv[i + 1]);
+        return m2;
+    }
+
+    private static Object emptyStack() {
+        try {
+            Field f = ITEM_STACK.getField("EMPTY");
+            return f.get(null);
+        } catch (Throwable t) { return null; }
+    }
+
+    private static java.util.List<?> slotList(Object menu) {
+        try {
+            Field f = field(menu.getClass(), "slots");
+            if (f != null) return (java.util.List<?>) f.get(menu);
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    private static Object invokeNoArg(Object target, String name) {
+        try {
+            java.lang.reflect.Method mm = method(target.getClass(), name, 0);
+            return mm == null ? null : mm.invoke(target);
+        } catch (Throwable t) { return null; }
     }
 
     /** 读服务端此刻某个容器槽位里的真实物品（用来把幽灵槽位还原成本来的东西，而不是空气）。 */
