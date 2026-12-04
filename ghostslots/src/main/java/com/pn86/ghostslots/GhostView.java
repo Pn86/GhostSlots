@@ -27,6 +27,9 @@ public final class GhostView {
 
     public Player player() { return player; }
 
+    /** 当前跟踪的容器窗口号（玩家背包是 0）。 */
+    public int windowId() { return windowId; }
+
     public GhostView set(int slot, ItemStack item) {
         if (closed) return this;
         if (item == null || item.getType().isAir()) return remove(slot);
