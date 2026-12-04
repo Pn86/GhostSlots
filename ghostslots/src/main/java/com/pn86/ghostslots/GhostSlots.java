@@ -3,7 +3,11 @@ package com.pn86.ghostslots;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
@@ -14,15 +18,18 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * GhostSlots —— 往玩家背包 / 任意容器里塞“只在客户端存在”的按钮。
+ * GhostSlots —— 往玩家背包界面里塞“只在客户端存在”的按钮。
  *
  * <pre>
  * GhostSlots.init(this);
  * GhostView v = GhostSlots.view(player);
  * v.set(0, item);
  * v.onClick(0, (p, type, button) -> p.sendMessage("hi"));
- * GhostSlots.shutdown();
  * </pre>
+ *
+ * 实现要点：只发 ClientboundContainerSetSlot（每 2 tick 重发一次），服务端背包一格不动；
+ * 点击不做任何 netty 拦截（那会和包监听型反作弊打架），而是在 InventoryClickEvent 里
+ * 取消掉对幽灵槽位的点击并回调，服务端收到的是合法点击，反作弊不会崩。
  */
 public final class GhostSlots {
 
@@ -40,6 +47,22 @@ public final class GhostSlots {
         Bukkit.getPluginManager().registerEvents(new Listener() {
             @EventHandler
             public void onQuit(PlayerQuitEvent e) { close(e.getPlayer()); }
+
+            @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+            public void onClick(InventoryClickEvent e) {
+                if (!(e.getWhoClicked() instanceof Player)) return;
+                Player p = (Player) e.getWhoClicked();
+                GhostView v = VIEWS.get(p.getUniqueId());
+                if (v == null) return;
+                if (e.getView().getTopInventory().getType() != InventoryType.CRAFTING) return;
+                int raw = e.getRawSlot();
+                if (raw < 0 || !v.hasGhost(raw)) return;
+                e.setCancelled(true);
+                GhostClick handler = v.handler(raw);
+                if (handler == null) return;
+                try { handler.onClick(p, typeOf(e), buttonOf(e)); }
+                catch (Throwable t) { t.printStackTrace(); }
+            }
         }, owner);
         task = Bukkit.getScheduler().runTaskTimer(owner, GhostSlots::tickAll, 1L, 2L);
         return true;
@@ -64,6 +87,18 @@ public final class GhostSlots {
     public static void close(Player player) {
         GhostView v = VIEWS.remove(player.getUniqueId());
         if (v != null) v.dispose();
+    }
+
+    private static String typeOf(InventoryClickEvent e) {
+        ClickType c = e.getClick();
+        if (c == ClickType.SHIFT_LEFT || c == ClickType.SHIFT_RIGHT) return "QUICK_MOVE";
+        if (c == ClickType.SWAP_OFFHAND || c == ClickType.NUMBER_KEY) return "SWAP";
+        if (c == ClickType.DROP || c == ClickType.CONTROL_DROP) return "THROW";
+        return "PICKUP";
+    }
+
+    private static int buttonOf(InventoryClickEvent e) {
+        return e.isRightClick() ? 1 : 0;
     }
 
     private static void tickAll() {
