@@ -1,0 +1,11 @@
+name: PnGhostDemo
+main: com.pn86.ghostdemo.GhostDemoPlugin
+version: 0.1.0
+api-version: '1.21'
+author: PR64
+description: GhostSlots 演示插件
+commands:
+  ghostdemo:
+    description: 测试幽灵槽位
+    usage: /ghostdemo [off|table]
+    permission: pnghost.demo
