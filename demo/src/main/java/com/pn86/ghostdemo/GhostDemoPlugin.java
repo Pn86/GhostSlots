@@ -43,7 +43,7 @@ public final class GhostDemoPlugin extends JavaPlugin implements Listener {
                 getLogger().info("GHOSTCLICK " + pl.getName() + " type=" + type + " button=" + bt);
                 pl.sendMessage("§a点到了！type=" + type);
             });
-            getLogger().info("GHOSTSET " + p.getName() + " window=" + v.windowId);
+            getLogger().info("GHOSTSET " + p.getName() + " window=" + v.windowId());
         }, 20L);
     }
 
