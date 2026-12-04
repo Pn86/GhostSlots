@@ -86,6 +86,8 @@ public final class GhostView {
 
     public void close() { GhostSlots.close(player); }
 
+    public boolean isGhost(int slot) { return hasGhost(slot); }
+
     boolean hasGhost(int slot) { return !closed && ghosts.containsKey(slot); }
 
     GhostClick handler(int slot) { return clicks.get(slot); }
