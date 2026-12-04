@@ -66,6 +66,19 @@ public final class GhostView {
         return this;
     }
 
+    /** 只清本地记录，不动服务器也不发包（重画界面时用，避免闪一下真实物品）。 */
+    public GhostView clearQuiet() {
+        ghosts.clear();
+        clicks.clear();
+        return this;
+    }
+
+    /** 立刻按当前状态整包同步一次（点完东西马上补一帧，别让客户端露出真物品）。 */
+    public void refreshNow() {
+        if (!active()) return;
+        Nms.sendContent(player, ghosts, blank);
+    }
+
     public GhostView clear() {
         if (ghosts.isEmpty()) { clicks.clear(); return this; }
         ghosts.clear();
