@@ -48,19 +48,29 @@ public final class GhostView {
     }
 
     public GhostView remove(int slot) {
-        ghosts.remove(slot);
+        boolean had = ghosts.remove(slot) != null;
         clicks.remove(slot);
-        if (active()) Nms.sendSetSlot(player, PLAYER_WINDOW, slot, null);
+        if (had && active()) restore(slot);
         return this;
     }
 
     public GhostView clear() {
+        if (ghosts.isEmpty()) { clicks.clear(); return this; }
         if (active()) {
-            for (Integer slot : ghosts.keySet()) Nms.sendSetSlot(player, PLAYER_WINDOW, slot, null);
+            for (Integer slot : ghosts.keySet()) restore(slot);
         }
         ghosts.clear();
         clicks.clear();
         return this;
+    }
+
+    /**
+     * 把槽位还原成服务端真实物品。
+     * 注意不能直接发空气：那样会把客户端上的合成成品也抹掉（会「闪一下然后成品不出现」）。
+     */
+    private void restore(int slot) {
+        org.bukkit.inventory.ItemStack real = Nms.serverSlotItem(player, slot);
+        Nms.sendSetSlot(player, PLAYER_WINDOW, slot, real);
     }
 
     public void close() { GhostSlots.close(player); }
