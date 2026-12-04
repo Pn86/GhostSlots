@@ -19,7 +19,6 @@ final class Nms {
     private static final Map<String, Method> METHODS = new ConcurrentHashMap<>();
 
     static final Class<?> SET_SLOT = find("net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket");
-    static final Class<?> CLICK = find("net.minecraft.network.protocol.game.ServerboundContainerClickPacket");
     private static final Class<?> ITEM_STACK = find("net.minecraft.world.item.ItemStack");
 
     static final String HANDLER_NAME = "pn86_ghostslots";
@@ -33,7 +32,7 @@ final class Nms {
     }
 
     static boolean ok() {
-        return SET_SLOT != null && CLICK != null && ITEM_STACK != null;
+        return SET_SLOT != null && ITEM_STACK != null;
     }
 
     private static Field field(Class<?> type, String... names) {
@@ -203,24 +202,6 @@ final class Nms {
         } catch (Throwable t) { lastError = t.toString(); }
     }
 
-    /** 把光标物品同步回服务端真实值，清掉客户端预测出来的幽灵。 */
-    static void sendCursor(Player p) {
-        try {
-            Object h = handle(p);
-            Object menu = menu(h);
-            Object carried = get(menu, "carried");
-            int wid = getInt(menu, "containerId");
-            Map<String, Object> f = new HashMap<>();
-            f.put("containerId", wid);
-            f.put("windowId", wid);
-            f.put("stateId", stateId(menu));
-            f.put("slot", -1);
-            f.put("itemStack", carried);
-            f.put("item", carried);
-            send(h, build(SET_SLOT, f));
-        } catch (Throwable ignored) { }
-    }
-
     /** 逐步跑一遍反射链，返回每一步的结果，方便排查。 */
     static String selftest(Player p) {
         StringBuilder sb = new StringBuilder("ok=").append(ok());
@@ -253,21 +234,5 @@ final class Nms {
             sb.append("; pkt=").append(build(SET_SLOT, f) != null);
         } catch (Throwable t) { sb.append("; ERR=").append(t); }
         return sb.toString();
-    }
-
-    static void inject(Player p, GhostView view) {
-        try {
-            Channel ch = channel(p);
-            if (ch == null) return;
-            if (ch.pipeline().get(HANDLER_NAME) != null) ch.pipeline().remove(HANDLER_NAME);
-            ch.pipeline().addBefore("packet_handler", HANDLER_NAME, new GhostHandler(view));
-        } catch (Throwable ignored) { }
-    }
-
-    static void uninject(Player p) {
-        try {
-            Channel ch = channel(p);
-            if (ch != null && ch.pipeline().get(HANDLER_NAME) != null) ch.pipeline().remove(HANDLER_NAME);
-        } catch (Throwable ignored) { }
     }
 }
