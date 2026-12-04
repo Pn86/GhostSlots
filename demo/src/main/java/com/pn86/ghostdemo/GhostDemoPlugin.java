@@ -7,24 +7,44 @@ import org.bukkit.Material;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.Arrays;
 
-public final class GhostDemoPlugin extends JavaPlugin {
+public final class GhostDemoPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onEnable() {
         boolean ok = GhostSlots.init(this);
         getLogger().info("GhostSlots 可用: " + ok);
+        Bukkit.getPluginManager().registerEvents(this, this);
     }
 
     @Override
     public void onDisable() {
         GhostSlots.shutdown();
+    }
+
+    /** 测试用：玩家一进来就在背包成品格放按钮，并把点击打到控制台。 */
+    @EventHandler
+    public void onJoin(PlayerJoinEvent e) {
+        Player p = e.getPlayer();
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (!p.isOnline()) return;
+            GhostView v = GhostSlots.view(p);
+            v.set(0, button());
+            v.onClick(0, (pl, type, bt) -> {
+                getLogger().info("GHOSTCLICK " + pl.getName() + " type=" + type + " button=" + bt);
+                pl.sendMessage("§a点到了！type=" + type);
+            });
+            getLogger().info("GHOSTSET " + p.getName() + " window=" + v.windowId);
+        }, 20L);
     }
 
     private ItemStack button() {
