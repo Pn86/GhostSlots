@@ -24,6 +24,8 @@ final class Nms {
 
     static final String HANDLER_NAME = "pn86_ghostslots";
 
+    static volatile String lastError = "";
+
     private Nms() {}
 
     private static Class<?> find(String name) {
@@ -171,8 +173,10 @@ final class Nms {
             f.put("slot", slot);
             f.put("itemStack", nms);
             f.put("item", nms);
-            send(h, build(SET_SLOT, f));
-        } catch (Throwable ignored) { }
+            Object pkt = build(SET_SLOT, f);
+            if (pkt == null) { lastError = "build=null"; return; }
+            send(h, pkt);
+        } catch (Throwable t) { lastError = t.toString(); }
     }
 
     /** 把光标物品同步回服务端真实值，清掉客户端预测出来的幽灵。 */
@@ -191,6 +195,32 @@ final class Nms {
             f.put("item", carried);
             send(h, build(SET_SLOT, f));
         } catch (Throwable ignored) { }
+    }
+
+    /** 逐步跑一遍反射链，返回每一步的结果，方便排查。 */
+    static String selftest(Player p) {
+        StringBuilder sb = new StringBuilder("ok=").append(ok());
+        try {
+            Object h = handle(p);
+            sb.append("; handle=").append(h.getClass().getSimpleName());
+            Object l = listener(h);
+            sb.append("; listener=").append(l.getClass().getSimpleName());
+            Object c = connection(h);
+            sb.append("; conn=").append(c.getClass().getSimpleName());
+            Channel ch = channel(p);
+            sb.append("; channel=").append(ch != null);
+            Object m = menu(h);
+            sb.append("; menu=").append(m.getClass().getSimpleName());
+            sb.append("; wid=").append(getInt(m, "containerId"));
+            sb.append("; sid=").append(stateId(m));
+            sb.append("; item=").append(nmsItem(new org.bukkit.inventory.ItemStack(org.bukkit.Material.DIAMOND)).getClass().getSimpleName());
+            Map<String, Object> f = new HashMap<>();
+            f.put("containerId", 0); f.put("windowId", 0); f.put("stateId", stateId(m));
+            f.put("slot", 0); f.put("itemStack", nmsItem(new org.bukkit.inventory.ItemStack(org.bukkit.Material.DIAMOND)));
+            f.put("item", nmsItem(new org.bukkit.inventory.ItemStack(org.bukkit.Material.DIAMOND)));
+            sb.append("; pkt=").append(build(SET_SLOT, f) != null);
+        } catch (Throwable t) { sb.append("; ERR=").append(t); }
+        return sb.toString();
     }
 
     static void inject(Player p, GhostView view) {
